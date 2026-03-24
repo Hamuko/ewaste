@@ -1,0 +1,14 @@
+[package]
+name = "ewaste"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+anstyle = "1"
+clap = { version = "4", features = ["derive"] }
+id3 = "1"
+rayon = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
