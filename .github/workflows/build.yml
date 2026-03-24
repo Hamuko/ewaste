@@ -1,0 +1,108 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  IMAGE_NAME: ${{ github.repository }}
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    name: Build binary - ${{ matrix.platform.os-name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - os-name: Linux (ARM64)
+            runs-on: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+          - os-name: Linux (ARM64, musl)
+            runs-on: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+          - os-name: Linux (Armv7-A)
+            runs-on: ubuntu-latest
+            target: armv7-unknown-linux-gnueabihf
+          - os-name: Linux (Armv7-A, musl)
+            runs-on: ubuntu-latest
+            target: armv7-unknown-linux-musleabihf
+          - os-name: Linux (Armv6)
+            runs-on: ubuntu-latest
+            target: arm-unknown-linux-gnueabihf
+          - os-name: Linux (Armv6, musl)
+            runs-on: ubuntu-latest
+            target: arm-unknown-linux-musleabihf
+          - os-name: Linux (x86-64)
+            runs-on: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os-name: Linux (x86-64, musl)
+            runs-on: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os-name: macOS (ARM64)
+            runs-on: macOS-latest
+            target: aarch64-apple-darwin
+          - os-name: macOS (x86-64)
+            runs-on: macOS-latest
+            target: x86_64-apple-darwin
+          - os-name: Windows (ARM64)
+            runs-on: windows-latest
+            target: aarch64-pc-windows-msvc
+          - os-name: Windows (x86-64)
+            runs-on: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.platform.runs-on }}
+    env:
+      NAME: ewaste
+      OS: ${{ matrix.platform.runs-on }}
+      TARGET: ${{ matrix.platform.target }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+      - name: Build binary
+        uses: houseabsolute/actions-rust-cross@v1
+        with:
+          command: build
+          target: ${{ matrix.platform.target }}
+          args: "--locked --release"
+          strip: true
+      - name: Compress
+        shell: bash
+        run: |
+          mkdir -p ./artifacts
+          if [[ $OS =~ ^macos.*$ ]]; then
+            export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$PATH"
+          fi
+          if [[ $OS =~ ^windows.*$ ]]; then
+              EXEC=$NAME.exe
+          else
+              EXEC=$NAME
+          fi
+          mv ./target/$TARGET/release/$EXEC ./$EXEC
+          tar -czf ./artifacts/$NAME-$TARGET-${GITHUB_REF_NAME//\//-}.tar.gz $EXEC
+      - name: Archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-build-${{ matrix.platform.target }}
+          path: |
+            ./artifacts
+
+  deploy:
+    name: Attach downloads to release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+          pattern: release-build-*
+          merge-multiple: true
+      - name: Release to GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ./artifacts/*.tar.gz
