@@ -11,6 +11,10 @@ mod filesize;
 struct Cli {
     /// Directory to scan
     directory: PathBuf,
+
+    /// Ignore directories with the given name. Can be used multiple times.
+    #[arg(long)]
+    ignore: Vec<String>,
 }
 
 struct Entry {
@@ -74,12 +78,35 @@ fn read_file_id3v2_contents(path: &Path) -> Result<usize, id3::Error> {
     Ok(total)
 }
 
-fn walk_dir(directory: &Path, prefix: &str, is_last: bool, is_root: bool) -> io::Result<()> {
+fn walk_dir(
+    directory: &Path,
+    prefix: &str,
+    is_last: bool,
+    is_root: bool,
+    ignore_directories: &[String],
+) -> io::Result<()> {
     let name = directory
         .file_name()
         .unwrap()
         .to_str()
         .unwrap_or("<unreadable directory name>");
+
+    let directory_filter = |entry: &Entry| {
+        if ignore_directories.is_empty() {
+            return true;
+        }
+        if !entry.is_directory {
+            return true;
+        }
+        !ignore_directories.contains(
+            &entry
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string(),
+        )
+    };
 
     let files = fs::read_dir(directory)?;
     let mut entries: Vec<Entry> = files
@@ -87,6 +114,7 @@ fn walk_dir(directory: &Path, prefix: &str, is_last: bool, is_root: bool) -> io:
         .filter_map(Result::ok)
         .filter_map(Entry::from_file)
         .filter(|x| x.is_directory || x.size > 0)
+        .filter(directory_filter)
         .collect();
     entries.sort();
 
@@ -119,7 +147,13 @@ fn walk_dir(directory: &Path, prefix: &str, is_last: bool, is_root: bool) -> io:
     for (i, entry) in entries.into_iter().enumerate() {
         let is_last_entry = i == count - 1;
         if entry.is_directory {
-            walk_dir(&entry.path, &next_prefix, is_last_entry, false)?;
+            walk_dir(
+                &entry.path,
+                &next_prefix,
+                is_last_entry,
+                false,
+                ignore_directories,
+            )?;
         } else {
             print!("{}", next_prefix);
             if is_last_entry {
@@ -138,7 +172,7 @@ fn walk_dir(directory: &Path, prefix: &str, is_last: bool, is_root: bool) -> io:
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
     if cli.directory.exists() {
-        walk_dir(&cli.directory, "", true, true)?;
+        walk_dir(&cli.directory, "", true, true, &cli.ignore)?;
     }
     Ok(())
 }
